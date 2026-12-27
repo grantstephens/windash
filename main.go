@@ -263,9 +263,9 @@ func index(ctx context.Context, w fsthttp.ResponseWriter, r *fsthttp.Request) {
 		return
 	}
 
-	// Calculate YTD year-over-year change
+	// Calculate YTD year-over-year change against the same period last year
 	ytdYoyChange := 0.0
-	prevYearYTD, err := getYearToDateTotalForYear(ctx, time.Now().Year()-1, int(time.Now().Month()))
+	prevYearYTD, err := getPrevYearToDate(ctx, time.Now())
 	if err == nil && prevYearYTD > 0 {
 		ytdYoyChange = ((ytdTotal - prevYearYTD) / prevYearYTD) * 100
 	}
@@ -351,24 +351,30 @@ func last30(ctx context.Context) (string, error) {
 	if entry, err := store.Lookup(end.Format("060102")); err == nil {
 		return entry.String(), err
 	}
-	// Construct base URL
-	baseURL := fmt.Sprintf("https://%s/api/v1.0/Customer/Performance", backendURL)
-
-	// Create URL with query parameters
-	parsedURL, err := url.Parse(baseURL)
+	data, err := fetchPerformanceRange(ctx, start, end)
 	if err != nil {
 		return "", err
 	}
+	// The entry is served for the rest of the day, so only keep usable data.
+	if hasData(data) {
+		if err := store.Insert(end.Format("060102"), bytes.NewReader(data)); err != nil {
+			fmt.Println("caching last30:", err)
+		}
+		store.Delete(prev.Format("060102"))
+	}
+	return string(data), nil
+}
 
-	// Add query parameters
+// fetchPerformanceRange returns the Performance records between start and end.
+// Non-2xx responses are errors, so that they are never summed or cached.
+func fetchPerformanceRange(ctx context.Context, start, end time.Time) ([]byte, error) {
 	query := url.Values{}
 	query.Add("From", fmt.Sprintf("%d", start.Unix()))
 	query.Add("To", fmt.Sprintf("%d", end.Unix()))
 
-	parsedURL.RawQuery = query.Encode()
-	req, err := fsthttp.NewRequest("GET", parsedURL.String(), nil)
+	req, err := fsthttp.NewRequest("GET", fmt.Sprintf("https://%s/api/v1.0/Customer/Performance?%s", backendURL, query.Encode()), nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	req.Header.Set("ApiKey", getKey())
@@ -377,17 +383,55 @@ func last30(ctx context.Context) (string, error) {
 
 	resp, err := req.Send(ctx, backendName)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	data, err := io.ReadAll(resp.Body)
+	if resp.StatusCode > 299 {
+		return nil, fmt.Errorf("performance API: status %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+// hasData reports whether a Performance response contains at least one record.
+func hasData(response []byte) bool {
+	v, err := fastjson.ParseBytes(response)
+	return err == nil && len(v.GetArray("data")) > 0
+}
+
+// energyYieldMWh sums the daily energy yields (kWh) of a Performance response.
+func energyYieldMWh(response []byte) (float64, error) {
+	v, err := fastjson.ParseBytes(response)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	if store.Insert(end.Format("060102"), bytes.NewReader(data)) != nil {
-		return "", err
+	total := 0.0
+	for _, day := range v.GetArray("data") {
+		total += day.GetFloat64("energyYield")
 	}
-	store.Delete(prev.Format("060102"))
-	return string(data), nil
+	return total / 1000.0, nil
+}
+
+// samePeriodLastYear returns the part of last year's month that matches the
+// current month so far: the 1st up to the end of the same day.
+func samePeriodLastYear(now time.Time) (start, end time.Time) {
+	year, month, day := now.UTC().Date()
+	start = time.Date(year-1, month, 1, 0, 0, 0, 0, time.UTC)
+	if last := start.AddDate(0, 1, -1).Day(); day > last {
+		day = last // 29 February
+	}
+	return start, time.Date(year-1, month, day, 23, 59, 59, 0, time.UTC)
+}
+
+// capacityFactor is the percentage of nominal output produced between start and
+// end. A period still in progress only counts the hours that have elapsed.
+func capacityFactor(energyMWh float64, start, end, now time.Time) float64 {
+	if now.Before(end) {
+		end = now
+	}
+	hours := end.Sub(start).Hours()
+	if hours <= 0 {
+		return 0
+	}
+	return energyMWh / (powerNominal / 1000.0 * hours) * 100
 }
 
 func getYear(ctx context.Context, year int) (string, error) {
@@ -402,46 +446,25 @@ func getYear(ctx context.Context, year int) (string, error) {
 	if entry, err := store.Lookup(end.Format("2006")); err == nil {
 		return entry.String(), err
 	}
-	// Construct base URL
-	baseURL := fmt.Sprintf("https://%s/api/v1.0/Customer/Performance", backendURL)
-
-	// Create URL with query parameters
-	parsedURL, err := url.Parse(baseURL)
+	data, err := fetchPerformanceRange(ctx, start, end)
 	if err != nil {
 		return "", err
 	}
-
-	// Add query parameters
-	query := url.Values{}
-	query.Add("From", fmt.Sprintf("%d", start.Unix()))
-	query.Add("To", fmt.Sprintf("%d", end.Unix()))
-
-	parsedURL.RawQuery = query.Encode()
-	req, err := fsthttp.NewRequest("GET", parsedURL.String(), nil)
-	if err != nil {
-		return "", err
-	}
-
-	req.Header.Set("ApiKey", getKey())
-	req.Header.Set("TID", TID)
-	req.CacheOptions = fsthttp.CacheOptions{TTL: 10 * 60}
-
-	resp, err := req.Send(ctx, backendName)
-	if err != nil {
-		return "", err
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if store.Insert(end.Format("2006"), bytes.NewReader(data)) != nil {
-		return "", err
+	if hasData(data) {
+		if err := store.Insert(end.Format("2006"), bytes.NewReader(data)); err != nil {
+			fmt.Println("caching year:", err)
+		}
 	}
 
 	return string(data), nil
 }
 
 func getMonthlyData(ctx context.Context, year, month int) (float64, error) {
+	// Months that have not started yet have nothing to fetch.
+	if time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).After(time.Now()) {
+		return 0, nil
+	}
+
 	store, err := kvstore.Open(kvStoreName)
 	if err != nil {
 		return 0, err
@@ -474,50 +497,14 @@ func getMonthlyData(ctx context.Context, year, month int) (float64, error) {
 	end := start.AddDate(0, 1, 0).Add(-time.Second) // Last second of month
 
 	// Fetch data from API
-	baseURL := fmt.Sprintf("https://%s/api/v1.0/Customer/Performance", backendURL)
-	parsedURL, err := url.Parse(baseURL)
+	data, err := fetchPerformanceRange(ctx, start, end)
 	if err != nil {
 		return 0, err
 	}
-
-	query := url.Values{}
-	query.Add("From", fmt.Sprintf("%d", start.Unix()))
-	query.Add("To", fmt.Sprintf("%d", end.Unix()))
-	parsedURL.RawQuery = query.Encode()
-
-	req, err := fsthttp.NewRequest("GET", parsedURL.String(), nil)
+	totalEnergyYieldMWh, err := energyYieldMWh(data)
 	if err != nil {
 		return 0, err
 	}
-
-	req.Header.Set("ApiKey", getKey())
-	req.Header.Set("TID", TID)
-	req.CacheOptions = fsthttp.CacheOptions{TTL: 10 * 60}
-
-	resp, err := req.Send(ctx, backendName)
-	if err != nil {
-		return 0, err
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return 0, err
-	}
-
-	// Parse and sum energy yield
-	var p fastjson.Parser
-	v, err := p.Parse(string(data))
-	if err != nil {
-		return 0, err
-	}
-
-	totalEnergyYield := 0.0
-	dataArray := v.GetArray("data")
-	for _, day := range dataArray {
-		totalEnergyYield += day.GetFloat64("energyYield")
-	}
-
-	// Convert from kWh to MWh
-	totalEnergyYieldMWh := totalEnergyYield / 1000.0
 
 	// Store in KV if completed past month and we have valid data
 	if isCompletedPastMonth && totalEnergyYieldMWh > 0 {
@@ -552,23 +539,20 @@ func getLast12Months(ctx context.Context) (string, error) {
 			return "", err
 		}
 
-		// Get previous year's same month for YoY comparison
-		prevYearYield, err := getMonthlyData(ctx, y-1, m)
-		yoyChange := 0.0
-		if err == nil && prevYearYield > 0 {
-			yoyChange = ((energyYield - prevYearYield) / prevYearYield) * 100
-		}
-
 		// Check if this is the current month
 		isCurrent := (y == now.Year() && time.Month(m) == now.Month())
 
-		// Calculate capacity factor
-		nextMonth := targetMonth.AddDate(0, 1, 0)
-		hoursInMonth := nextMonth.Sub(targetMonth).Hours()
-		theoreticalMaxMWh := (powerNominal / 1000.0) * hoursInMonth
-		capacityFactor := 0.0
-		if theoreticalMaxMWh > 0 {
-			capacityFactor = (energyYield / theoreticalMaxMWh) * 100
+		// Get previous year's same month for YoY comparison. The current month
+		// is compared with the same days of last year, not the whole month.
+		var prevYearYield float64
+		if isCurrent {
+			prevYearYield, err = getPrevYearMonthToDate(ctx, now)
+		} else {
+			prevYearYield, err = getMonthlyData(ctx, y-1, m)
+		}
+		yoyChange := 0.0
+		if err == nil && prevYearYield > 0 {
+			yoyChange = ((energyYield - prevYearYield) / prevYearYield) * 100
 		}
 
 		// Format month label
@@ -576,7 +560,7 @@ func getLast12Months(ctx context.Context) (string, error) {
 		monthLabels = append(monthLabels, monthLabel)
 		energyYields = append(energyYields, energyYield)
 		isCurrentMonth = append(isCurrentMonth, isCurrent)
-		capacityFactors = append(capacityFactors, capacityFactor)
+		capacityFactors = append(capacityFactors, capacityFactor(energyYield, targetMonth, targetMonth.AddDate(0, 1, 0), now))
 		yoyChanges = append(yoyChanges, yoyChange)
 	}
 
@@ -685,27 +669,24 @@ func getYearsSince2020(ctx context.Context) (string, error) {
 			return "", err
 		}
 
-		// Get previous year for YoY comparison
-		prevYearYield, err := getYearlyData(ctx, year-1)
+		// Get previous year for YoY comparison. The current year is compared
+		// with the same period of last year, not the whole year.
+		var prevYearYield float64
+		if year == currentYear {
+			prevYearYield, err = getPrevYearToDate(ctx, now)
+		} else {
+			prevYearYield, err = getYearlyData(ctx, year-1)
+		}
 		yoyChange := 0.0
 		if err == nil && prevYearYield > 0 {
 			yoyChange = ((energyYield - prevYearYield) / prevYearYield) * 100
 		}
 
-		// Calculate capacity factor for the year
-		startDate := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
-		endDate := time.Date(year+1, 1, 1, 0, 0, 0, 0, time.UTC)
-		hoursInYear := endDate.Sub(startDate).Hours()
-		theoreticalMaxMWh := (powerNominal / 1000.0) * hoursInYear
-		capacityFactor := 0.0
-		if theoreticalMaxMWh > 0 {
-			capacityFactor = (energyYield / theoreticalMaxMWh) * 100
-		}
-
 		yearLabels = append(yearLabels, fmt.Sprintf("%d", year))
 		// Convert MWh to GWh
 		energyYields = append(energyYields, energyYield/1000.0)
-		capacityFactors = append(capacityFactors, capacityFactor)
+		startDate := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+		capacityFactors = append(capacityFactors, capacityFactor(energyYield, startDate, startDate.AddDate(1, 0, 0), now))
 		yoyChanges = append(yoyChanges, yoyChange)
 	}
 
@@ -760,16 +741,29 @@ func getYearToDateTotal(ctx context.Context) (float64, error) {
 	return ytdTotal, nil
 }
 
-func getYearToDateTotalForYear(ctx context.Context, year, upToMonth int) (float64, error) {
-	var ytdTotal float64
-	for month := 1; month <= upToMonth; month++ {
-		monthlyYield, err := getMonthlyData(ctx, year, month)
+func getPrevYearMonthToDate(ctx context.Context, now time.Time) (float64, error) {
+	start, end := samePeriodLastYear(now)
+	data, err := fetchPerformanceRange(ctx, start, end)
+	if err != nil {
+		return 0, err
+	}
+	return energyYieldMWh(data)
+}
+
+// getPrevYearToDate totals last year from 1 January to the same day as now.
+func getPrevYearToDate(ctx context.Context, now time.Time) (float64, error) {
+	total, err := getPrevYearMonthToDate(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	for month := 1; month < int(now.Month()); month++ {
+		monthlyYield, err := getMonthlyData(ctx, now.Year()-1, month)
 		if err != nil {
 			return 0, err
 		}
-		ytdTotal += monthlyYield
+		total += monthlyYield
 	}
-	return ytdTotal, nil
+	return total, nil
 }
 
 func history(ctx context.Context, w fsthttp.ResponseWriter, r *fsthttp.Request) {
