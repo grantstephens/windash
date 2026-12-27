@@ -11,10 +11,16 @@
             rel="stylesheet"
         />
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
-        <script src=" https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/js/all.min.js "></script>
         <script defer src="https://a7s.hub13.xyz/script.js" data-website-id="ead15199-4626-4e4f-a89a-0d7eb42103f8"></script>
     </head>
     <body class="bg-gray-100" style="min-height: 100vh; display: flex; flex-direction: column">
+        <!-- Icons: Font Awesome Free 6.7.2, https://fontawesome.com/license/free (CC BY 4.0) -->
+        <svg style="display: none">
+            <symbol id="icon-wind" viewBox="0 0 512 512"><path d="M288 32c0 17.7 14.3 32 32 32l32 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 128c-17.7 0-32 14.3-32 32s14.3 32 32 32l320 0c53 0 96-43 96-96s-43-96-96-96L320 0c-17.7 0-32 14.3-32 32zm64 352c0 17.7 14.3 32 32 32l32 0c53 0 96-43 96-96s-43-96-96-96L32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-32 0c-17.7 0-32 14.3-32 32zM128 512l32 0c53 0 96-43 96-96s-43-96-96-96L32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32l128 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-32 0c-17.7 0-32 14.3-32 32s14.3 32 32 32z"/></symbol>
+            <symbol id="icon-bolt" viewBox="0 0 448 512"><path d="M349.4 44.6c5.9-13.7 1.5-29.7-10.6-38.5s-28.6-8-39.9 1.8l-256 224c-10 8.8-13.6 22.9-8.9 35.3S50.7 288 64 288l111.5 0L98.6 467.4c-5.9 13.7-1.5 29.7 10.6 38.5s28.6 8 39.9-1.8l256-224c10-8.8 13.6-22.9 8.9-35.3s-16.6-20.7-30-20.7l-111.5 0L349.4 44.6z"/></symbol>
+            <symbol id="icon-chart-line" viewBox="0 0 512 512"><path d="M64 64c0-17.7-14.3-32-32-32S0 46.3 0 64L0 400c0 44.2 35.8 80 80 80l400 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L80 416c-8.8 0-16-7.2-16-16L64 64zm406.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L320 210.7l-57.4-57.4c-12.5-12.5-32.8-12.5-45.3 0l-112 112c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L240 221.3l57.4 57.4c12.5 12.5 32.8 12.5 45.3 0l128-128z"/></symbol>
+            <symbol id="icon-download" viewBox="0 0 512 512"><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 242.7-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7 288 32zM64 352c-35.3 0-64 28.7-64 64l0 32c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-32c0-35.3-28.7-64-64-64l-101.5 0-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352 64 352zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></symbol>
+        </svg>
         <div class="container mx-auto px-4 py-6">
             <!-- Header -->
             <div class="flex justify-between items-center mb-6">
@@ -85,7 +91,7 @@
                             </h2>
                         </div>
                         <div style="background-color: #d1fae5; border-radius: 9999px; padding: 0.75rem">
-                            <i class="fas fa-wind text-2xl" style="color: #10b981"></i>
+                            <svg class="text-2xl" style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; color: #10b981" aria-hidden="true"><use href="#icon-wind"/></svg>
                         </div>
                     </div>
                 </div>
@@ -102,7 +108,7 @@
                             </h2>
                         </div>
                         <div style="background-color: #fef3c7; border-radius: 9999px; padding: 0.75rem">
-                            <i class="fas fa-bolt text-2xl" style="color: #f59e0b"></i>
+                            <svg class="text-2xl" style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; color: #f59e0b" aria-hidden="true"><use href="#icon-bolt"/></svg>
                         </div>
                     </div>
                 </div>
@@ -119,7 +125,7 @@
                             </h2>
                         </div>
                         <div style="background-color: #e0e7ff; border-radius: 9999px; padding: 0.75rem">
-                            <i class="fas fa-chart-line text-2xl" style="color: #6366f1"></i>
+                            <svg class="text-2xl" style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; color: #6366f1" aria-hidden="true"><use href="#icon-chart-line"/></svg>
                         </div>
                     </div>
                     {% if ytdYoyChange != 0 %}
@@ -230,12 +236,12 @@
                             <a href="/export/monthly?format=csv"
                                class="px-3 py-1 text-xs bg-blue-500 text-white rounded hover:bg-blue-600"
                                data-umami-event="export-monthly-csv">
-                                <i class="fas fa-download"></i> CSV
+                                <svg style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor" aria-hidden="true"><use href="#icon-download"/></svg> CSV
                             </a>
                             <a href="/export/monthly?format=json"
                                class="px-3 py-1 text-xs bg-blue-500 text-white rounded hover:bg-blue-600"
                                data-umami-event="export-monthly-json">
-                                <i class="fas fa-download"></i> JSON
+                                <svg style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor" aria-hidden="true"><use href="#icon-download"/></svg> JSON
                             </a>
                         </div>
                     </div>
@@ -252,12 +258,12 @@
                             <a href="/export/yearly?format=csv"
                                class="px-3 py-1 text-xs bg-purple-500 text-white rounded hover:bg-purple-600"
                                data-umami-event="export-yearly-csv">
-                                <i class="fas fa-download"></i> CSV
+                                <svg style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor" aria-hidden="true"><use href="#icon-download"/></svg> CSV
                             </a>
                             <a href="/export/yearly?format=json"
                                class="px-3 py-1 text-xs bg-purple-500 text-white rounded hover:bg-purple-600"
                                data-umami-event="export-yearly-json">
-                                <i class="fas fa-download"></i> JSON
+                                <svg style="display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor" aria-hidden="true"><use href="#icon-download"/></svg> JSON
                             </a>
                         </div>
                     </div>
@@ -524,9 +530,6 @@
         <div class="mt-auto py-4 text-center text-sm text-gray-500">
             <p>Built with 💚 by <a href="https://hub13.xyz" class="underline hover:text-gray-700">hub13.xyz</a> and powered by <a href="https://www.fastly.com" class="underline hover:text-gray-700">Fastly</a> · <a href="https://github.com/grantstephens/windash" class="underline hover:text-gray-700">Source</a> · v{{ version }}</p>
         </div>
-
-        <!-- Flowbite -->
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/flowbite/1.8.0/flowbite.min.js"></script>
 
         <script>
             // Sample data for charts

@@ -133,13 +133,6 @@ func index(ctx context.Context, w fsthttp.ResponseWriter, r *fsthttp.Request) {
 		fmt.Println(err)
 		return
 	}
-	latestMean, _, err := getLatestMean(ctx)
-	if err != nil {
-		w.WriteHeader(fsthttp.StatusInternalServerError)
-		fmt.Println(err)
-		return
-	}
-	// fmt.Println(latestMean)
 	t, err := pongo2.FromString(indexTemplate)
 	if err != nil {
 		w.WriteHeader(fsthttp.StatusInternalServerError)
@@ -147,12 +140,6 @@ func index(ctx context.Context, w fsthttp.ResponseWriter, r *fsthttp.Request) {
 		return
 	}
 	par, err := fastjson.Parse(latestPerf)
-	if err != nil {
-		w.WriteHeader(fsthttp.StatusInternalServerError)
-		fmt.Println(err)
-		return
-	}
-	_, err = fastjson.Parse(latestMean)
 	if err != nil {
 		w.WriteHeader(fsthttp.StatusInternalServerError)
 		fmt.Println(err)
@@ -459,7 +446,28 @@ func getYear(ctx context.Context, year int) (string, error) {
 	return string(data), nil
 }
 
+// memo holds the totals already resolved while handling this request: Compute
+// runs every request in a fresh Wasm instance.
+var memo = map[string]float64{}
+
+func memoised(key string, load func() (float64, error)) (float64, error) {
+	if total, ok := memo[key]; ok {
+		return total, nil
+	}
+	total, err := load()
+	if err == nil {
+		memo[key] = total
+	}
+	return total, err
+}
+
 func getMonthlyData(ctx context.Context, year, month int) (float64, error) {
+	return memoised(fmt.Sprintf("monthly-%04d%02d", year, month), func() (float64, error) {
+		return loadMonthlyData(ctx, year, month)
+	})
+}
+
+func loadMonthlyData(ctx context.Context, year, month int) (float64, error) {
 	// Months that have not started yet have nothing to fetch.
 	if time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).After(time.Now()) {
 		return 0, nil
@@ -742,12 +750,14 @@ func getYearToDateTotal(ctx context.Context) (float64, error) {
 }
 
 func getPrevYearMonthToDate(ctx context.Context, now time.Time) (float64, error) {
-	start, end := samePeriodLastYear(now)
-	data, err := fetchPerformanceRange(ctx, start, end)
-	if err != nil {
-		return 0, err
-	}
-	return energyYieldMWh(data)
+	return memoised("previous-year-month-to-date", func() (float64, error) {
+		start, end := samePeriodLastYear(now)
+		data, err := fetchPerformanceRange(ctx, start, end)
+		if err != nil {
+			return 0, err
+		}
+		return energyYieldMWh(data)
+	})
 }
 
 // getPrevYearToDate totals last year from 1 January to the same day as now.
@@ -822,51 +832,6 @@ func getLatestPerf(ctx context.Context) (string, uint32, error) {
 	}
 	a, _ = resp.Age()
 	fmt.Println("Age", a)
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return p, a, err
-	}
-	return string(b), a, nil
-}
-
-func getLatestMean(ctx context.Context) (string, uint32, error) {
-	var p string
-	var a uint32
-	baseURL := fmt.Sprintf("https://%s/api/v1.0/Customer/MeanData", backendURL)
-
-	// Create URL with query parameters
-	parsedURL, err := url.Parse(baseURL)
-	if err != nil {
-		fmt.Printf("Error parsing URL: %v\n", err)
-		return p, a, err
-	}
-
-	// Add query parameters
-	query := url.Values{}
-	now := time.Now().Round(time.Minute * 10)
-	query.Add("From", fmt.Sprintf("%d", now.Add(-time.Minute*70).Unix()))
-	query.Add("To", fmt.Sprintf("%d", now.Add(-time.Hour).Unix()))
-	// query.Add("Fields", *fields)
-	parsedURL.RawQuery = query.Encode()
-
-	// Create a new request
-	req, err := fsthttp.NewRequest("GET", parsedURL.String(), nil)
-	if err != nil {
-		return p, a, err
-	}
-
-	req.Header.Set("ApiKey", getKey())
-	req.Header.Set("TID", TID)
-	req.CacheOptions = fsthttp.CacheOptions{TTL: 10 * 60}
-	resp, err := req.Send(ctx, backendName)
-	if err != nil {
-		return p, a, err
-	}
-	if resp.StatusCode > 299 {
-		return p, a, errors.New(fsthttp.StatusText(resp.StatusCode))
-	}
-	a, _ = resp.Age()
-
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return p, a, err
